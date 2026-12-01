@@ -27,6 +27,23 @@ final class ScreenFixtureTests: XCTestCase {
         XCTAssertFalse(m.context?.contains("Tip:") ?? true)
     }
 
+    /// Claude Code 2.1.332 ends a multi-question AskUserQuestion on "Review your answers" with no footer hint
+    /// and no "Ready to submit your answers?" line.
+    func testClaudeAskUserReview() throws {
+        let m = try XCTUnwrap(TerminalMenu.parse(try screen("claude-askuser-review")))
+        XCTAssertEqual(m.options.map(\.label), ["Submit answers", "Cancel"])
+        XCTAssertEqual(m.selected, 0)
+        XCTAssertTrue(m.context?.contains("→ kiwi") ?? false)
+    }
+
+    /// A transcript that quotes the review step is not a menu: the input box's borders sit below it.
+    func testQuotedAskUserReviewIsNotAMenu() {
+        let rule = String(repeating: "─", count: 40)
+        let screen = "⏺ 확인 화면은 이렇게 나와\n\nReview your answers\n\n❯ 1. Submit answers\n  2. Cancel\n\n"
+            + "\(rule)\n❯ \n\(rule)\n  ⏵⏵ bypass permissions on"
+        XCTAssertNil(TerminalMenu.parse(screen))
+    }
+
     func testCodexFolderTrust() throws {
         let m = try XCTUnwrap(TerminalMenu.parse(try screen("codex-trust")))
         XCTAssertEqual(m.options.map(\.label), ["Trust and continue", "Back to Agent Command Center"])

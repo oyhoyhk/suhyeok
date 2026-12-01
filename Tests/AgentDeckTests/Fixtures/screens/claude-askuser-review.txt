@@ -1,0 +1,45 @@
+ ▐▛███▛█   Claude Code v2.1.332
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   /tmp/fixture-repo
+
+▎ Auto mode is now Claude Code's default permission mode.
+▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky
+▎ actions and prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.
+▎ https://code.claude.com/docs/en/permission-modes
+
+❯ Call the AskUserQuestion tool once with two questions: Q1 header Fruit "Which fruit?" single-select options
+  Apple, Banana; Q2 header Color "Which colors?" multiSelect options Red, Blue. Do nothing else.
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Fruit  ☒ Color  ✔ Submit  →
+
+Review your answers
+
+ ● Which fruit?
+   → kiwi
+ ● Which colors?
+   → green
+
+❯ 1. Submit answers
+  2. Cancel
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

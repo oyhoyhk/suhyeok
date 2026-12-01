@@ -336,7 +336,12 @@ impl TerminalMenu {
                 .iter()
                 .any(|k| h.contains(k))
         });
-        let review = if lines.iter().any(|l| l.contains("Ready to submit your answers?")) {
+        // 2.1.332 dropped the "Ready to submit your answers?" line: its review step is headed "Review your answers",
+        // below the last ─── border. The same words quoted in the transcript sit above the input box's borders.
+        let after_rule = lines.iter().rposition(|l| trim_ws(l).starts_with("──")).map_or(0, |r| r + 1);
+        let review = if lines.iter().any(|l| l.contains("Ready to submit your answers?"))
+            || lines[after_rule..].iter().any(|l| trim_ws(l) == "Review your answers")
+        {
             (0..lines.len()).rposition(|i| !blank(i)).map(|i| i + 1)
         } else {
             None
@@ -817,6 +822,23 @@ mod tests {
         let m = TerminalMenu::parse(&fixture("claude-trust")).expect("menu");
         assert_eq!(labels(&m), ["No, exit", "Yes, I trust this folder"]);
         assert_eq!(m.selected, 0); // 2.1.312 highlights "No, exit"
+    }
+
+    #[test]
+    fn menu_fixture_claude_askuser_review() {
+        let m = TerminalMenu::parse(&fixture("claude-askuser-review")).expect("menu");
+        assert_eq!(labels(&m), ["Submit answers", "Cancel"]);
+        assert_eq!(m.selected, 0);
+        assert!(m.context.as_deref().unwrap_or("").contains("→ kiwi"));
+    }
+
+    #[test]
+    fn menu_quoted_askuser_review_is_not_a_menu() {
+        let r = rule();
+        let screen = format!(
+            "⏺ 확인 화면은 이렇게 나와\n\nReview your answers\n\n❯ 1. Submit answers\n  2. Cancel\n\n{r}\n❯ \n{r}\n  ⏵⏵ bypass permissions on"
+        );
+        assert!(TerminalMenu::parse(&screen).is_none());
     }
 
     #[test]

@@ -247,7 +247,11 @@ struct TerminalMenu: Equatable {
                 || h.contains("enter select") || h.contains("esc back") || h.contains("enter continue")
                 || h.contains("↑/↓ navigate")
         })
+        // 2.1.332 dropped the "Ready to submit your answers?" line: its review step is headed "Review your answers",
+        // below the last ─── border. The same words quoted in the transcript sit above the input box's borders.
+        let lastRule = lines.lastIndex { $0.trimmingCharacters(in: .whitespaces).hasPrefix("──") } ?? -1
         let review = lines.contains { $0.contains("Ready to submit your answers?") }
+            || lines.indices.contains { $0 > lastRule && lines[$0].trimmingCharacters(in: .whitespaces) == "Review your answers" }
             ? lines.lastIndex { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.map { $0 + 1 } : nil
         guard var footer = hint ?? review else { return nil }
         // Antigravity CLI: "↑/↓ Navigate · enter Confirm" right under the options, "esc to cancel" below that. Its
