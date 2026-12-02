@@ -69,7 +69,7 @@ enum FileLinks {
 
     /// File links open only with ⌘ held; other links keep their usual behavior.
     static let openAction = OpenURLAction { url in
-        guard url.isFileURL else { return .systemAction }
+        guard url.isFileURL else { return Browser.open(url) ? .handled : .systemAction }
         if NSEvent.modifierFlags.contains(.command) { NSWorkspace.shared.open(url) }
         return .handled
     }

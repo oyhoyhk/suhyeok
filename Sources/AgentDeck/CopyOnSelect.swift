@@ -56,4 +56,10 @@ final class CopyingTerminalView: LocalProcessTerminalView {
         super.mouseUp(with: event)
         if selectionActive { copy(self) }
     }
+
+    /// ⌘-clicked web links go to the Chrome profile browser.json names, when it exists.
+    override func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
+        if let url = URL(string: link), Browser.open(url) { return }
+        super.requestOpenLink(source: source, link: link, params: params)
+    }
 }
