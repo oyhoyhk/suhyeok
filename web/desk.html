@@ -217,6 +217,7 @@
   .term { flex:1; margin:0; padding:8px 12px; overflow:auto; font:13px/1.35 var(--mono); white-space:pre; background:#000; color:#e6e6e6; outline:none; }
   .term.focus { box-shadow:inset 0 0 0 1px #0a84ff; }
   .term .cur { background:#e6e6e6; color:#000; }
+  .term .tl:hover { text-decoration:underline; cursor:pointer; }
   .termIn { position:absolute; left:-9999px; top:0; width:10px; height:10px; opacity:0; }
   #bottom { flex:none; height:34%; min-height:120px; border-top:1px solid #000; display:none; flex-direction:column; background:#000; }
   #bottom.open { display:flex; }
@@ -1032,6 +1033,11 @@ class TermView {
     host.innerHTML = '<div class="termbox"><pre class="term" tabindex="0"></pre><textarea class="termIn" autocomplete="off" spellcheck="false"></textarea></div>';
     this.pre = host.querySelector("pre"); this.tin = host.querySelector("textarea");
     this.focus = () => {};
+    // Ctrl+click (⌘ on a Mac) opens a web link on the screen; a plain click keeps typing into the terminal.
+    this.pre.addEventListener("click", e => {
+      const l = e.target.closest(".tl");
+      if (l && (e.ctrlKey || e.metaKey)) { e.preventDefault(); window.open(l.dataset.u, "_blank", "noopener"); }
+    });
     if (!this.ro) this.wire();
     this.tick();
   }
@@ -1039,7 +1045,7 @@ class TermView {
   async tick() {
     clearTimeout(this.timer); if (!this.alive) return;
     try {
-      if (this.ro) { const c = await api("/api/chat?id=" + encodeURIComponent(this.ro) + "&screen=1"); this.pre.textContent = c.screen || "화면을 읽을 수 없는 터미널"; }
+      if (this.ro) { const c = await api("/api/chat?id=" + encodeURIComponent(this.ro) + "&screen=1"); if (c.screen) this.pre.innerHTML = c.screen.split("\n").map(l => ansi(l, -1)).join("\n"); else this.pre.textContent = "화면을 읽을 수 없는 터미널"; }
       else {
         const s = await api("/api/term?name=" + encodeURIComponent(this.name) + "&history=300");
         if (s.error) this.pre.textContent = "터미널이 닫힘";
@@ -1094,15 +1100,27 @@ const wide = ch => /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/.test(ch
 function ansi(line, cur) {  // tmux capture-pane -e: SGR colors only; other escapes dropped
   line = line.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").replace(/\x1b\[[0-9;?]*[A-Za-ln-z]/g, "");
   const parts = line.split(/\x1b\[([0-9;:]*)m/);
-  let st = {}, out = "", col = 0;
+  // Web links in the line's text (colors may change inside one): [start, end, url] in UTF-16 offsets of that text.
+  const links = [], re = /https?:\/\/[^\s<>"'`]+/g, plain = parts.filter((_, p) => !(p % 2)).join("");
+  for (let m; (m = re.exec(plain));) {
+    const url = m[0].replace(/[.,;:!?)\]}>'"]+$/, "");
+    links.push([m.index, m.index + url.length, url]);
+  }
+  let st = {}, out = "", col = 0, at = 0;
+  const linkAt = i => links.find(l => i >= l[0] && i < l[1]);
   for (let p = 0; p < parts.length; p++) {
     if (p % 2) { st = sgr(st, parts[p]); continue; }
     if (!parts[p]) continue;
     let fg = st.fg, bg = st.bg; if (st.inv) [fg, bg] = [bg || "#000", fg || "#e6e6e6"];
     const css = (fg ? "color:" + fg + ";" : "") + (bg ? "background:" + bg + ";" : "") + (st.b ? "font-weight:700;" : "") +
                 (st.dim ? "opacity:.6;" : "") + (st.it ? "font-style:italic;" : "") + (st.u ? "text-decoration:underline;" : "");
-    let chunk = "";
-    for (const ch of parts[p]) { chunk += col === cur ? '<span class="cur">' + esc(ch) + "</span>" : esc(ch); col += wide(ch) ? 2 : 1; }
+    let chunk = "", open = null;
+    for (const ch of parts[p]) {
+      const l = linkAt(at);
+      if (l !== open) { if (open) chunk += "</a>"; if (l) chunk += '<a class="tl" data-u="' + esc(l[2]) + '" title="Ctrl+클릭으로 열기">'; open = l; }
+      chunk += col === cur ? '<span class="cur">' + esc(ch) + "</span>" : esc(ch); col += wide(ch) ? 2 : 1; at += ch.length;
+    }
+    if (open) chunk += "</a>";
     out += css ? '<span style="' + css + '">' + chunk + "</span>" : chunk;
   }
   if (cur >= col) out += " ".repeat(cur - col) + '<span class="cur"> </span>';

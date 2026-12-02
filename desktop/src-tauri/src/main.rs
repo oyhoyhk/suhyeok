@@ -15,10 +15,11 @@ use serde_json::{json, Value};
 use server::{Bundle, Local};
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuEvent, MenuItemBuilder, PredefinedMenuItem, Submenu, SubmenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -84,6 +85,18 @@ fn show_main(app: &AppHandle) {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+    }
+}
+
+/// A web link a page opens in a new window: Chrome on Windows (the default browser when Chrome is missing), the default
+/// browser elsewhere.
+fn open_in_browser(url: &Url) {
+    #[cfg(windows)]
+    if open::with_detached(url.as_str(), "chrome").is_ok() {
+        return;
+    }
+    if let Err(e) = open::that_detached(url.as_str()) {
+        eprintln!("[suhyeok] open link: {e}");
     }
 }
 
@@ -521,15 +534,30 @@ fn main() {
                 server_menu: Mutex::new(None),
             });
             let hidden = std::env::args().any(|a| a == "--hidden");
+            // Origin of the page open in the main window: its new-window links (files under /api/) need its login cookie.
+            let shown = Arc::new(Mutex::new(String::new()));
+            let seen = shown.clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("수혁")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(800.0, 560.0)
                 .visible(!hidden)
-                .on_navigation(|url| {
+                .on_navigation(move |url| {
                     // Logged without the fragment: /owner#<token> carries the owner token.
                     eprintln!("[suhyeok] navigate {}://{}{}{}", url.scheme(), url.host_str().unwrap_or(""), url.port().map(|p| format!(":{p}")).unwrap_or_default(), url.path());
+                    *seen.lock().unwrap() = url.origin().ascii_serialization();
                     true
+                })
+                // Links (target=_blank, window.open): the open server's own pages in an app window, other web pages in
+                // the browser. Without a handler WebView2 drops every new-window request.
+                .on_new_window(move |url, _| {
+                    if *shown.lock().unwrap() == url.origin().ascii_serialization() {
+                        return NewWindowResponse::Allow;
+                    }
+                    if matches!(url.scheme(), "http" | "https") {
+                        open_in_browser(&url);
+                    }
+                    NewWindowResponse::Deny
                 })
                 .build()?;
             build_menu(&handle)?;
