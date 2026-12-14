@@ -327,8 +327,7 @@ struct AgentDeckApp: App {
 
     var body: some Scene {
         Window("수혁", id: "main") {
-            WorkspaceView(store: store)
-                .frame(minWidth: 900, minHeight: 560)
+            WindowRoot(minWidth: 900, minHeight: 560) { WorkspaceView(store: store) }
         }
         .commands {
             CommandGroup(after: .newItem) {
@@ -922,6 +921,22 @@ final class SessionStore: ObservableObject {
                 self.loading = false
             }
         }
+    }
+}
+
+/// The main window's root: takes whatever size the window offers, never below the minimum.
+/// AppKit asks the window content for its minimum size after every SwiftUI update; a `.frame(minWidth:)`
+/// answers that by measuring the whole tree (every open conversation's bubbles). This answers from the
+/// proposal alone and lays the content out once, at the window's size.
+struct WindowRoot: Layout {
+    let minWidth: CGFloat, minHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: max(minWidth, proposal.width ?? minWidth), height: max(minHeight, proposal.height ?? minHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for v in subviews { v.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
     }
 }
 

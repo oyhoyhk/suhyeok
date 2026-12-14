@@ -11,7 +11,8 @@ struct ChatItem: Identifiable, Equatable {
 /// Reads the tail of a Claude, Codex or Antigravity conversation log; feeds both the chat view and the terminal-style view.
 enum TranscriptRenderer {
     /// Parsed entries per log, extended incrementally as the file grows (logs only ever get appended to).
-    private struct Cached { var offset: UInt64; var entries: [(ChatItem.Role, String)] }
+    /// `dropped` counts entries trimmed off the front, so an entry keeps its id after older ones are trimmed.
+    private struct Cached { var offset: UInt64; var entries: [(ChatItem.Role, String)]; var dropped = 0 }
     private static var cache: [String: Cached] = [:]
     private static let lock = NSLock()
     /// How far back the first read goes. Screenshots make single lines over 1 MB, so a small tail
@@ -40,7 +41,7 @@ enum TranscriptRenderer {
             }
         }
         cache[path] = c
-        return wrap(c.entries)
+        return wrap(c.entries, from: c.dropped)
     }
 
     /// Parses the complete lines from `c.offset` to `size`; a half-written last line is read again next time.
@@ -61,13 +62,16 @@ enum TranscriptRenderer {
             }
         }
         c.entries += agent == .claude ? claude(parsed) : codex(parsed)
-        if c.entries.count > keep { c.entries.removeFirst(c.entries.count - keep) }
+        if c.entries.count > keep {
+            c.dropped += c.entries.count - keep
+            c.entries.removeFirst(c.entries.count - keep)
+        }
         c.offset += UInt64(data.distance(from: data.startIndex, to: lastNL) + 1)
         return c
     }
 
-    private static func wrap(_ e: [(ChatItem.Role, String)]) -> [ChatItem] {
-        e.enumerated().map { ChatItem(id: $0.offset, role: $0.element.0, text: $0.element.1) }
+    private static func wrap(_ e: [(ChatItem.Role, String)], from first: Int = 0) -> [ChatItem] {
+        e.enumerated().map { ChatItem(id: first + $0.offset, role: $0.element.0, text: $0.element.1) }
     }
 
     static func render(path: String, agent: Agent, maxBlocks: Int = 120) -> String {

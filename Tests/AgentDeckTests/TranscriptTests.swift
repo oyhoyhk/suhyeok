@@ -34,4 +34,25 @@ final class TranscriptTests: XCTestCase {
         let items = TranscriptRenderer.items(path: url.path, agent: .claude).map { [$0.role == .me ? "me" : "other", $0.text] }
         XCTAssertEqual(items, [["me", "butler status x\n| a | b |"], ["me", "이거 봐\n\nlog line"]])
     }
+
+    /// A long log keeps only its newest entries; an entry must keep its id when older ones are trimmed,
+    /// so the chat does not rebuild every bubble on each new message and still sees that one arrived.
+    func testIdsStayStableWhenOldEntriesAreTrimmed() throws {
+        let line = { (n: Int) in #"{"type":"user","message":{"role":"user","content":"m\#(n)"}}"# }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("long-\(UUID().uuidString).jsonl")
+        try ((0..<700).map(line).joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let before = TranscriptRenderer.items(path: url.path, agent: .claude)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data((line(700) + "\n").utf8))
+        try handle.close()
+        let after = TranscriptRenderer.items(path: url.path, agent: .claude)
+
+        XCTAssertEqual(before.count, after.count)  // trimmed to the same size
+        XCTAssertEqual(after.first { $0.text == "m699" }?.id, before.last?.id)
+        XCTAssertEqual(after.last?.text, "m700")
+        XCTAssertEqual(after.last?.id, (before.last?.id ?? 0) + 1)
+    }
 }

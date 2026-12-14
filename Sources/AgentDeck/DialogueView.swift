@@ -361,10 +361,11 @@ struct DialogueView: View {
             }
             // Open at the newest message and stay there as new ones arrive.
             .defaultScrollAnchor(.bottom)
-            .onChange(of: items.count) { old, _ in
+            // The newest id, not the count: a long log keeps only its last entries, so the count stops growing.
+            .onChange(of: items.last?.id) { old, new in
                 // The first load arrives after the view opened: keep pinning to the bottom while bubbles
                 // (markdown, tables, diagrams) finish measuring, so the newest progress is what you see.
-                if old == 0 { settleAtBottom(proxy) } else { follow(proxy, new: items.count - old) }
+                if old == nil { settleAtBottom(proxy) } else { follow(proxy, new: (new ?? 0) - (old ?? 0)) }
             }
             .onChange(of: sessionId) { shown = 40; settleAtBottom(proxy) }
             .onChange(of: live) { follow(proxy, new: 0) }
@@ -878,12 +879,14 @@ struct DialogueView: View {
             // Attached files may be logged differently (Claude Code turns an image path into "[Image #1]"),
             // so a message whose start matches counts too.
             let mine = newItems.filter { $0.role == .me }.suffix(30).map { $0.text.filter { !$0.isWhitespace } }
-            pending.removeAll { p in
+            let logged: (Pending) -> Bool = { p in
                 guard !p.failed else { return false }
                 let sent = p.sent.filter { !$0.isWhitespace }, typed = p.text.filter { !$0.isWhitespace }
                 return mine.contains { $0 == sent || $0 == typed || (sent.count > 30 && $0.hasPrefix(sent.prefix(30))) }
             }
-            screen = newScreen
+            // Write state only when it changes: every write redraws the whole window, several panes poll at once.
+            if pending.contains(where: logged) { pending.removeAll(where: logged) }
+            if newScreen != screen { screen = newScreen }
             let steady = readScreen ? steadyMenu(newMenu) : newMenu
             if steady != menu { menu = steady }
             if newLive != live { live = newLive }
