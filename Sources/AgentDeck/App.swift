@@ -412,6 +412,7 @@ final class SessionStore: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
+        if !CommandLine.arguments.contains(where: { $0.hasPrefix("--") }) { ActionItems.watch() }
     }
 
     func character(for session: AgentSession) -> Character? {

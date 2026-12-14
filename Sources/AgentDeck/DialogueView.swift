@@ -153,6 +153,11 @@ struct DialogueView: View {
                     header(s)
                     conversation(s)
                         .overlay { if let doing = store.working[s.id] { workingBadge(doing) } }
+                        .overlay(alignment: .topTrailing) {
+                            if s.agent == .claude, let id = s.conversationId {
+                                ActionItemsCard(conversationId: id).id(id).padding(.top, 8).padding(.trailing, 14)
+                            }
+                        }
                     if panelOpen, let name = s.hostedName { panelTerminal(name) } else if showScreen { screenPreview }
                     inputBar(s)
                 }

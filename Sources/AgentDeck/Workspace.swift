@@ -436,6 +436,7 @@ struct HostedSessionView: View {
                 }
                 Spacer()
                 if s != nil { ModePicker(mode: $mode) }
+                if s?.agent == .claude, s?.conversationId != nil { ActionItemsToggle() }
                 if h != nil {
                     Toggle(isOn: $showChanges) { Label("변경사항", systemImage: "plusminus") }
                         .toggleStyle(.button).controlSize(.small)

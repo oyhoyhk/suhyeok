@@ -53,7 +53,8 @@ enum TmuxEngine {
     }
 
     /// Starts an agent in a new detached session and returns its name. `character` is pinned to the session and,
-    /// when the voice setting is on, its voice is appended to the agent's system prompt.
+    /// when the voice setting is on, its voice is appended to the agent's system prompt; Claude also gets the
+    /// action items instruction (ActionItems).
     static func create(agent: Agent, cwd: String, prompt: String?, resume: String? = nil, fork: Bool = false,
                        extraArgs: [String] = [], character: Character? = nil) -> String? {
         let name = "sh-" + String(UUID().uuidString.lowercased().prefix(6))
@@ -68,8 +69,12 @@ enum TmuxEngine {
             // agy cannot fork a conversation; callers offer cloning for Claude and Codex only.
             cmd = ["agy"] + (resume.map { ["--conversation", $0] } ?? [])
         }
-        // An agent without an instructions flag (agy) keeps its own voice.
-        if let c = character, Persona.enabled, let voice = Persona.instructions(for: c), let flag = agent.instructionArgs(voice) {
+        // Everything added to the system prompt goes in one flag. An agent without an instructions flag (agy) gets none.
+        var notes: [String] = []
+        if let c = character, Persona.enabled, let voice = Persona.instructions(for: c) { notes.append(voice) }
+        // The checklist file is named by Claude's session id, which only Claude's shell exposes.
+        if agent == .claude { notes.append(ActionItems.instruction) }
+        if !notes.isEmpty, let flag = agent.instructionArgs(notes.joined(separator: "\n\n")) {
             cmd.insert(contentsOf: flag, at: 1)
         }
         // Skip permission prompts by default (Settings ⌘, can turn it off); flags already carried over from a
