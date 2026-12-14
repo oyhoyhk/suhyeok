@@ -17,6 +17,15 @@ final class ActionItemsTests: XCTestCase {
         XCTAssertEqual(ActionItems.diff(old: new, new: new, at: t), [])
     }
 
+    func testRecentlyDoneSortsByFinishTime() {
+        let items = ActionItems.parse("- [x] a\n- [ ] open\n- [x] b\n- [x] c\n- [x] d")
+        let t = { (s: Double) in Date(timeIntervalSince1970: s) }
+        let history: [ActionItems.Event] = [.init(at: t(1), kind: .done, text: "b"), .init(at: t(2), kind: .done, text: "a"),
+                                            .init(at: t(3), kind: .reopened, text: "a"), .init(at: t(4), kind: .done, text: "a")]
+        // a finished last, then b; c and d have no finish time, so the later line comes first.
+        XCTAssertEqual(ActionItems.recentlyDone(items, history: history).map(\.text), ["a", "b", "d", "c"])
+    }
+
     func testToggleWritesFileAndLogsOnce() throws {
         let id = "test-" + UUID().uuidString
         try FileManager.default.createDirectory(atPath: ActionItems.dir, withIntermediateDirectories: true)

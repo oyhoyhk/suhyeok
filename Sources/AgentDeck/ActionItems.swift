@@ -49,6 +49,21 @@ enum ActionItems {
         return text.split(separator: "\n").compactMap { try? decoder.decode(Event.self, from: Data($0.utf8)) }
     }
 
+    /// Finished items, most recently finished first by the history; ones the history never saw finish go last,
+    /// later lines first.
+    static func recentlyDone(_ items: [Item], history: [Event]) -> [Item] {
+        var finished: [String: Date] = [:]
+        for e in history where e.kind == .done { finished[e.text] = max(finished[e.text] ?? e.at, e.at) }
+        return items.enumerated().filter(\.element.done).sorted { a, b in
+            switch (finished[a.element.text], finished[b.element.text]) {
+            case let (x?, y?) where x != y: return x > y
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return a.offset > b.offset
+            }
+        }.map(\.element)
+    }
+
     /// Flips the first item with this text (the user checked it in 수혁) and logs the change.
     static func toggle(_ id: String, text: String) {
         guard let file = try? String(contentsOfFile: path(id), encoding: .utf8) else { return }

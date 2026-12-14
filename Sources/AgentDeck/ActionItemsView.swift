@@ -42,11 +42,13 @@ struct ActionItemsCard: View {
     private var listFrameHeight: CGFloat { height > 0 ? height : min(max(listHeight, 1), ActionItemsPrefs.autoCap) }
 
     private var open: [ActionItems.Item] { items.filter { !$0.done } }
-    private var done: [ActionItems.Item] { items.filter(\.done) }
+    /// The history is read only while it is shown or orders the finished items.
+    private var needsHistory: Bool { showHistory || showDone }
+    private var done: [ActionItems.Item] { ActionItems.recentlyDone(items, history: events) }
 
     var body: some View {
         VStack { if shown && !items.isEmpty { card } }
-            .task(id: "\(conversationId)|\(shown)|\(showHistory)") {
+            .task(id: "\(conversationId)|\(shown)|\(needsHistory)") {
                 guard shown else { return }
                 while !Task.isCancelled {
                     await load()
@@ -56,7 +58,7 @@ struct ActionItemsCard: View {
     }
 
     private func load() async {
-        let id = conversationId, withHistory = showHistory
+        let id = conversationId, withHistory = needsHistory
         let (i, e) = await Task.detached { (ActionItems.read(id), withHistory ? ActionItems.history(id) : nil) }.value
         // Write state only when it changes: every write redraws the window.
         if i != items { items = i }
