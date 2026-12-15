@@ -145,7 +145,7 @@ struct WorkspaceView: View {
                 Section {
                     sortedRows(store.sessions.filter { $0.hostedName == nil && $0.parentId == nil }.map { s in
                         SidebarItem(id: s.id, tag: .external(s.id), title: s.name, subtitle: s.agent.rawValue + " · " + s.project,
-                                    session: s, cwd: s.cwd, created: s.startedAt, hosted: nil)
+                                    session: s, cwd: s.cwd, created: s.startedAt, hosted: nil, agent: s.agent, detail: s.project)
                     })
                 } header: {
                     HStack {
@@ -159,8 +159,11 @@ struct WorkspaceView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(r.title).lineLimit(1)
-                                Text("\(r.agent.rawValue) · \((r.cwd as NSString).lastPathComponent) · \(duration(since: r.updated)) 전")
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                HStack(spacing: 4) {
+                                    AgentBadge(agent: r.agent)
+                                    Text("\((r.cwd as NSString).lastPathComponent) · \(duration(since: r.updated)) 전")
+                                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
                             }
                             Spacer()
                             Button("이어서") { store.resume(r) }.controlSize(.small)
@@ -232,7 +235,7 @@ struct WorkspaceView: View {
                     .padding(.top, 4)
             }
             ForEach(group.items) { item in
-                SessionRow(title: item.title, subtitle: item.subtitle, session: item.session, store: store)
+                SessionRow(title: item.title, subtitle: item.detail ?? item.subtitle, agent: item.agent, session: item.session, store: store)
                     .tag(item.tag)
                     .contextMenu {
                         if let s = item.session {
@@ -338,6 +341,7 @@ struct TalkChip: View {
 struct SessionRow: View {
     let title: String
     let subtitle: String
+    var agent: Agent? = nil
     let session: AgentSession?
     @ObservedObject var store: SessionStore
 
@@ -358,6 +362,7 @@ struct SessionRow: View {
                     Text(title).lineLimit(1)
                 }
                 HStack(spacing: 4) {
+                    if let agent { AgentBadge(agent: agent) }
                     Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     if let s = session { TalkChip(partners: store.partners(of: s), store: store) }
                 }
@@ -391,6 +396,38 @@ struct SessionRow: View {
     static func staleColor(_ d: Date?) -> Color {
         guard let d else { return .secondary }
         return -d.timeIntervalSinceNow < 3600 ? .primary : .secondary
+    }
+}
+
+/// Which CLI runs a session, as a small rounded square in its brand-like color, so Claude, Codex and agy rows
+/// tell apart at a glance.
+struct AgentBadge: View {
+    let agent: Agent
+
+    var body: some View {
+        Text(label)
+            .font(.caption2.bold())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(color, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .fixedSize()
+            .help(agent.rawValue)
+    }
+
+    private var label: String {
+        switch agent {
+        case .claude: return "Claude"
+        case .codex: return "Codex"
+        case .antigravity: return "agy"
+        }
+    }
+
+    private var color: Color {
+        switch agent {
+        case .claude: return Color(red: 0.80, green: 0.44, blue: 0.32)       // clay orange
+        case .codex: return Color(red: 0.25, green: 0.27, blue: 0.30)        // graphite
+        case .antigravity: return Color(red: 0.26, green: 0.52, blue: 0.96)  // blue
+        }
     }
 }
 

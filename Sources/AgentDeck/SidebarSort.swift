@@ -38,14 +38,20 @@ struct SidebarItem: Identifiable {
     let cwd: String
     let created: Date?
     let hosted: TmuxEngine.Hosted?
+    /// The agent, shown as a badge in front of `detail` in the app's sidebar; `subtitle` keeps the plain text form
+    /// ("Claude · folder") for the PC page.
+    var agent: Agent? = nil
+    var detail: String? = nil
 }
 
 extension SessionStore {
     func hostedItem(_ h: TmuxEngine.Hosted) -> SidebarItem {
         let s = session(hosted: h.name)
+        let folder = (h.cwd as NSString).lastPathComponent
         return SidebarItem(id: h.name, tag: .hosted(h.name), title: s?.name ?? h.title,
-                           subtitle: (h.agent?.rawValue ?? String(localized: "터미널")) + " · " + (h.cwd as NSString).lastPathComponent,
-                           session: s, cwd: h.cwd, created: s?.startedAt ?? h.created, hosted: h)
+                           subtitle: (h.agent?.rawValue ?? String(localized: "터미널")) + " · " + folder,
+                           session: s, cwd: h.cwd, created: s?.startedAt ?? h.created, hosted: h,
+                           agent: h.agent, detail: h.agent == nil ? nil : folder)
     }
 
     /// The 수혁 세션 rows top to bottom, as the sidebar shows them (⌘1…⌘9, ⌘0 follow this order).

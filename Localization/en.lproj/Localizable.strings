@@ -432,7 +432,7 @@
 "다른 터미널" = "Other terminals";
 "수혁으로 옮기기…" = "Move to Suhyeok…";
 "최근 대화" = "Recent chats";
-"%@ · %@ · %@ 전" = "%1$@ · %2$@ · %3$@ ago";
+"%@ · %@ 전" = "%1$@ · %2$@ ago";
 "이어서" = "Resume";
 "새 세션" = "New session";
 "수혁을 업데이트할까요?" = "Update Suhyeok?";

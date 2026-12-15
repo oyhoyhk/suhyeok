@@ -153,7 +153,7 @@ enum Snapshot {
         guard !store.sessions.isEmpty else { fputs("no sessions loaded within 70 s; nothing written\n", stderr); exit(1) }
         let view = VStack(alignment: .leading, spacing: 10) {
             ForEach(store.sessions.filter { $0.parentId == nil }.prefix(12)) { s in
-                SessionRow(title: s.name, subtitle: s.agent.rawValue + " · " + s.project, session: s, store: store)
+                SessionRow(title: s.name, subtitle: s.project, agent: s.agent, session: s, store: store)
                 ForEach(store.children(of: s)) { c in ChildSessionRow(session: c, store: store) }
                 ForEach(s.subagents) { w in SubagentRow(work: w) }
             }
