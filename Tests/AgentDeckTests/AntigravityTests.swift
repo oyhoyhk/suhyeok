@@ -71,6 +71,69 @@ final class AntigravityTests: XCTestCase {
         XCTAssertEqual(SessionRestore.resumeFlags(e), ["--model", "Gemini 3.8 Flash (Low)"])
     }
 
+    func testUntitledConversationIsNamedByItsFirstRequest() {
+        makeDB(steps: conversation)
+        XCTAssertEqual(AntigravitySource.firstUser(path: path), "이 폴더 파일 목록")
+        try? FileManager.default.removeItem(atPath: path)
+        XCTAssertNil(AntigravitySource.firstUser(path: path))  // not started yet: no database
+    }
+
+    func testModelNameSplitsOffTheEffort() {
+        XCTAssertTrue(AntigravitySource.splitModel("Gemini 4 Neon (High)") == ("Gemini 4 Neon", "high"))
+        XCTAssertTrue(AntigravitySource.splitModel("Claude Opus 5.5 (XHigh)") == ("Claude Opus 5.5", "xhigh"))
+        XCTAssertTrue(AntigravitySource.splitModel("Gemini 3.5 Flash") == ("Gemini 3.5 Flash", nil))
+    }
+
+    /// `agy usage` as 1.5.31 prints it: remaining percentages, weekly first, an empty reset for an unused pool.
+    func testUsageLimitsParse() {
+        let rows = AntigravityLimits.parse("""
+            Gemini Models\tWeekly Limit Remaining\t45%\t2026-12-21T10:42:15Z
+            Gemini Models\tFive Hour Limit Remaining\t81%\t2026-12-15T09:11:58Z
+            Claude and GPT models\tWeekly Limit Remaining\t100%\t
+            Claude and GPT models\tFive Hour Limit Remaining\t100%\t
+
+            """)
+        let gemini = rows.filter { $0.group == "Gemini Models" }.map(\.limit)
+        XCTAssertEqual(gemini.map(\.label), ["5시간", "주간"])
+        XCTAssertEqual(gemini[0].resetsAt, ISO8601DateFormatter().date(from: "2026-12-15T09:11:58Z"))
+        XCTAssertEqual(rows.count, 4)
+        let other = rows.first { $0.group.hasPrefix("Claude") }!.limit
+        XCTAssertEqual(other.percent, 0)
+        XCTAssertNil(other.resetsAt)
+    }
+
+    /// agy 1.5's transcript.jsonl: tool results follow their calls in order, a response without tool calls ends the turn.
+    private func writeLog(_ lines: [String]) -> String {
+        let log = (NSTemporaryDirectory() as NSString).appendingPathComponent("agy-\(UUID().uuidString.prefix(8)).jsonl")
+        FileManager.default.createFile(atPath: log, contents: Data((lines.joined(separator: "\n") + "\n").utf8))
+        addTeardownBlock { try? FileManager.default.removeItem(atPath: log) }
+        return log
+    }
+
+    private var log: [String] {
+        [#"{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-15T04:00:00Z","content":"<USER_REQUEST>\n커밋해줘\n</USER_REQUEST>"}"#,
+         #"{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-15T04:00:10Z","input_tokens":900,"cache_read_tokens":100,"output_tokens":40,"tool_calls":[{"name":"run_command","args":{"CommandLine":"\"git status\"","toolSummary":"\"Status\""}},{"name":"run_command","args":{"CommandLine":"\"git commit -m \\\"fix\\\"\"","toolSummary":"\"Commit\""}}]}"#,
+         #"{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-15T04:00:20Z","content":"Command exited with code 0.\n\nCommand output:\nclean"}"#,
+         #"{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-15T04:00:30Z","content":"Command exited with code 0.\n\nCommand output:\n[main abc123] fix"}"#,
+         #"{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-15T04:01:00Z","input_tokens":200,"cache_read_tokens":1000,"output_tokens":60,"tool_calls":[{"name":"run_command","args":{"CommandLine":"\"git commit --amend\""}}]}"#,
+         #"{"step_index":5,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-15T04:01:05Z","content":"Command exited with code 1.\n\nCommand output:\nerror"}"#,
+         #"{"step_index":6,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-15T04:01:30Z","input_tokens":300,"cache_read_tokens":1200,"output_tokens":25,"content":"커밋했어요"}"#]
+    }
+
+    func testTranscriptLogFeedsTheHunt() {
+        let p = HuntClock.progress(path: writeLog(log))
+        XCTAssertEqual(p.turns, 1)
+        XCTAssertEqual(p.commits, 1)  // the failed amend does not count
+        XCTAssertEqual(p.mana, 125)
+        XCTAssertEqual(p.activeSeconds, 90)
+        XCTAssertEqual(p.last, ISO8601DateFormatter().date(from: "2026-12-15T04:01:30Z"))
+    }
+
+    func testContextIsTheNewestModelCall() {
+        XCTAssertEqual(UsageInfo.antigravityContext(logPath: writeLog(log)), 1500)
+        XCTAssertNil(UsageInfo.antigravityContext(logPath: "/nonexistent/transcript.jsonl"))
+    }
+
     func testAgyToolsAnimate() {
         XCTAssertEqual(AgentAction.tool("run_command", input: ["CommandLine": "ls"]).kind, .shell)
         XCTAssertEqual(AgentAction.tool("read_file", input: ["Path": "/a/b.txt"]).detail, "read_file · b.txt")

@@ -9,38 +9,92 @@ enum AntigravitySource {
     static let dir = FileManager.default.homeDirectoryForCurrentUser.path + "/.gemini/antigravity-cli"
     static let summariesPath = dir + "/conversation_summaries.db"
     static func conversationPath(_ id: String) -> String { dir + "/conversations/\(id).db" }
+    /// JSON lines log agy 1.5 writes next to the step database: per-step times and token counts, which the
+    /// step database does not keep in a known field. Missing before 1.5.
+    static func logPath(_ id: String) -> String { dir + "/brain/\(id)/.system_generated/logs/transcript.jsonl" }
 
     struct Summary { let id: String, title: String, cwd: String, status: String, parent: String, updated: Date? }
 
     static func load() -> [AgentSession] {
-        let live = SessionTree.antigravityLocks()
-        guard !live.isEmpty else { return [] }
-        // A CLI that has not been sent a message yet holds its lock but has no summary row: terminal only until then.
-        return summaries().compactMap { s in
-            guard let pid = live[s.id] else { return nil }
-            let path = conversationPath(s.id)
-            let turn = lastTurn(path: path)
-            return AgentSession(
-                id: "antigravity-\(s.id)",
-                agent: .antigravity,
-                name: s.title.isEmpty ? String(s.id.prefix(8)) : oneLine(s.title, limit: 60),
-                // workspace_uris can be empty (a `-i` start in a folder, agy 1.4.12); the process still runs in the folder.
-                cwd: s.cwd.isEmpty ? SessionTree.processCwd(pid) ?? "" : s.cwd,
-                // A permission prompt is still RUNNING here; the menu on screen is what tells it apart.
-                status: s.status == "CASCADE_RUN_STATUS_RUNNING" ? .busy : .idle,
-                startedAt: SessionTree.processStart(pid),
-                updatedAt: s.updated,
-                lastUser: turn.user,
-                lastAssistant: turn.assistant,
-                estimated: false,
-                pid: pid,
-                action: turn.action,
-                transcriptPath: path,
-                hostedName: ClaudeSource.hostedName(pid: pid),
-                conversationId: s.id,
-                parentId: s.parent.isEmpty ? nil : "antigravity-\(s.parent)"
-            )
+        let procs = SessionTree.antigravityProcesses()
+        let rows = procs.locks.isEmpty ? [:]
+            : Dictionary(summaries().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return procs.locks.map { id, pid in session(id: id, pid: pid, summary: rows[id]) }
+            + procs.unlocked.compactMap(newChat)
+    }
+
+    /// A CLI on 수혁's own terminal that has no conversation yet (agy 1.5.31 starts it, and its lock, with the first
+    /// message): listed from the process so it shows up as soon as it starts, like a Claude session does. Its
+    /// character is pinned to the terminal, so it stays when the conversation's own session replaces this one.
+    /// While the folder trust check is up, the terminal's startup menu handles it, as before.
+    private static func newChat(pid: Int32) -> AgentSession? {
+        guard let hosted = ClaudeSource.hostedName(pid: pid), HostedMenu.read(hosted) == nil else { return nil }
+        return AgentSession(
+            id: "antigravity-pid-\(pid)",
+            agent: .antigravity,
+            name: String(localized: "새 대화"),
+            cwd: SessionTree.processCwd(pid) ?? "",
+            status: .idle,
+            startedAt: SessionTree.processStart(pid),
+            updatedAt: SessionTree.processStart(pid),
+            lastUser: nil,
+            lastAssistant: nil,
+            estimated: false,
+            pid: pid,
+            hostedName: hosted
+        )
+    }
+
+    /// A running CLI with a conversation. agy 1.4.12 held the lock before the first message, with no summary row yet.
+    private static func session(id: String, pid: Int32, summary s: Summary?) -> AgentSession {
+        let path = conversationPath(id)
+        let turn = lastTurn(path: path)
+        let hosted = ClaudeSource.hostedName(pid: pid)
+        let title = s?.title ?? ""
+        return AgentSession(
+            id: "antigravity-\(id)",
+            agent: .antigravity,
+            // agy leaves most titles empty (1.5.31): the first request names the session instead of the id.
+            name: oneLine(title.isEmpty ? firstUser(path: path) ?? String(localized: "새 대화") : title, limit: 60),
+            // workspace_uris can be empty (a `-i` start in a folder, agy 1.4.12); the process still runs in the folder.
+            cwd: s?.cwd.isEmpty == false ? s!.cwd : SessionTree.processCwd(pid) ?? "",
+            status: status(summary: s, hosted: hosted),
+            startedAt: SessionTree.processStart(pid),
+            updatedAt: s?.updated ?? SessionTree.processStart(pid),
+            lastUser: turn.user,
+            lastAssistant: turn.assistant,
+            estimated: false,
+            pid: pid,
+            action: turn.action,
+            transcriptPath: path,
+            hostedName: hosted,
+            conversationId: id,
+            parentId: s.flatMap { $0.parent.isEmpty ? nil : "antigravity-\($0.parent)" }
+        )
+    }
+
+    /// A permission prompt or question is still RUNNING in the summary table: on 수혁's own terminals the menu on
+    /// screen tells them apart.
+    private static func status(summary s: Summary?, hosted: String?) -> SessionStatus {
+        let running = s?.status == "CASCADE_RUN_STATUS_RUNNING"
+        if running || s == nil, let hosted, HostedMenu.read(hosted) != nil { return .waiting }
+        return running ? .busy : .idle
+    }
+
+    /// The first thing the user asked in the conversation, if it has started.
+    static func firstUser(path: String) -> String? {
+        var text: String?
+        query(path, "SELECT step_payload FROM steps WHERE step_type = 14 ORDER BY idx LIMIT 1") { stmt in
+            text = Proto.strings(blob(stmt, 0), [19, 2]).first
         }
+        return text.map { oneLine($0) }.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// "Gemini 4 Neon (High)" -> ("Gemini 4 Neon", "high"); a name without a parenthesised effort is kept whole.
+    static func splitModel(_ name: String) -> (model: String, effort: String?) {
+        guard name.hasSuffix(")"), let open = name.lastIndex(of: "(") else { return (name, nil) }
+        let effort = name[name.index(after: open)..<name.index(before: name.endIndex)]
+        return (name[..<open].trimmingCharacters(in: .whitespaces), effort.lowercased())
     }
 
     /// Newest first.
@@ -202,4 +256,55 @@ enum Proto {
         }
         return nil
     }
+}
+
+/// The account's Antigravity limits as `agy usage` prints them. The command asks the server and takes seconds,
+/// so it runs in the background at most every two minutes and readers get the last answer.
+enum AntigravityLimits {
+    struct Row: Equatable { let group: String; let limit: UsageInfo.Limit }
+
+    private static var rows: [Row] = []
+    private static var fetchedAt = Date.distantPast
+    private static var fetching = false
+    private static let lock = NSLock()
+
+    /// The limits of the pool the session's model draws from: Gemini models have their own; Claude and GPT
+    /// models share the other one.
+    static func current(gemini: Bool) -> [UsageInfo.Limit] {
+        lock.lock(); defer { lock.unlock() }
+        if !fetching, Date().timeIntervalSince(fetchedAt) > 120, let agy = executable {
+            fetching = true
+            DispatchQueue.global(qos: .utility).async {
+                let out = TerminalSource.run(agy, ["usage"])
+                lock.lock(); defer { lock.unlock() }
+                if let out { rows = parse(out) }
+                fetchedAt = Date()
+                fetching = false
+            }
+        }
+        return rows.filter { $0.group.hasPrefix("Gemini") == gemini }.map(\.limit)
+    }
+
+    /// One line per limit: "Gemini Models\tFive Hour Limit Remaining\t81%\t2026-12-15T09:11:58Z" (agy 1.5.31).
+    /// The reset time is empty for an unused pool. Shorter window first, as for Codex.
+    static func parse(_ text: String) -> [Row] {
+        let iso = ISO8601DateFormatter()
+        let rows = text.split(separator: "\n").compactMap { line -> (rank: Int, row: Row)? in
+            let cols = line.split(separator: "\t", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard cols.count >= 3, let remaining = Double(cols[2].replacingOccurrences(of: "%", with: "")) else { return nil }
+            let fiveHour = cols[1].hasPrefix("Five Hour"), weekly = cols[1].hasPrefix("Weekly")
+            let label = fiveHour ? String(localized: "5시간") : weekly ? String(localized: "주간") : cols[1]
+            let limit = UsageInfo.Limit(label: label, percent: 100 - remaining,
+                                        resetsAt: cols.count > 3 ? iso.date(from: cols[3]) : nil)
+            return (fiveHour ? 0 : weekly ? 1 : 2, Row(group: cols[0], limit: limit))
+        }
+        return rows.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }.map(\.element.row)
+    }
+
+    /// Where agy's installer puts the CLI (Homebrew as a fallback); an app started from Finder has no shell PATH.
+    private static let executable: String? = {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return [home + "/.local/bin/agy", "/opt/homebrew/bin/agy", "/usr/local/bin/agy"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
+    }()
 }

@@ -459,7 +459,7 @@ enum Snapshot {
             }
         case "--hunt":
             let t0 = Date()
-            let p = s.transcriptPath.map { HuntClock.progress(path: $0) } ?? Hunt.Progress()
+            let p = HuntClock.log(for: s).map { HuntClock.progress(path: $0) } ?? Hunt.Progress()
             let run = p.run().map { String(format: "%.1fh", $0 / 3600) } ?? "resting"
             print("run \(run) tier \(p.tier()?.label ?? "대기소") active \(Int(p.activeSeconds / 60))m crystals \(p.crystals) (\(String(format: "%.2f", Date().timeIntervalSince(t0)))s)")
         case "--clone":

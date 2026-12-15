@@ -9,7 +9,8 @@
 "모험가" = "Adventurer";
 "대기소" = "Camp";
 " · 연속 %@시간" = " · %@ h streak";
-" · 결정 %lld · 마나 %lld" = " · %lld crystals · %lld mana";
+" · 결정 %lld" = " · %lld crystals";
+" · 마나 %lld" = " · %lld mana";
 "대화 ID를 몰라 이어서 열 수 없음" = "Conversation ID unknown, cannot resume";
 "수혁에서 여는 데 실패" = "Failed to open in Suhyeok";
 "옮김" = "Moved";
@@ -422,6 +423,7 @@
 /* Workspace.swift */
 "Codex 대화" = "Codex chat";
 "Antigravity 대화" = "Antigravity chat";
+"새 대화" = "New chat";
 "월드" = "World";
 "목록" = "List";
 "길드 · 결정" = "Guild · Crystals";

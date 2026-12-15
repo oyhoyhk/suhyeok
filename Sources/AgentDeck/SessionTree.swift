@@ -83,15 +83,16 @@ enum SessionTree {
     }
 
     /// Conversation id -> pid of the `agy` process running it: the CLI holds presence/<id>.lock open while it runs
-    /// (the file itself stays behind after exit).
-    static func antigravityLocks() -> [String: Int32] {
-        var out: [String: Int32] = [:]
+    /// (the file itself stays behind after exit). `unlocked`: `agy` processes holding no lock, which in 1.5.31
+    /// includes a CLI not sent its first message yet (the conversation, and its lock, start with that message).
+    static func antigravityProcesses() -> (locks: [String: Int32], unlocked: [Int32]) {
+        var locks: [String: Int32] = [:], unlocked: [Int32] = []
         for pid in pids(named: "agy") {
-            for path in openFiles(pid) where path.hasSuffix(".lock") && path.contains("/.gemini/antigravity-cli/presence/") {
-                out[((path as NSString).lastPathComponent as NSString).deletingPathExtension] = pid
-            }
+            let held = openFiles(pid).filter { $0.hasSuffix(".lock") && $0.contains("/.gemini/antigravity-cli/presence/") }
+            if held.isEmpty { unlocked.append(pid) }
+            for path in held { locks[((path as NSString).lastPathComponent as NSString).deletingPathExtension] = pid }
         }
-        return out
+        return (locks, unlocked)
     }
 
     private static func openFiles(_ pid: Int32) -> [String] {

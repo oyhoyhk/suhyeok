@@ -66,6 +66,7 @@ enum HuntClock {
         var p = Hunt.Progress()
         var pendingCommits: Set<String> = []  // Bash `git commit` tool_use ids awaiting their result
         var lastUsageMessage = ""             // Claude repeats a message's usage on each of its records
+        var agyCalls: [Bool] = []             // Antigravity: per pending tool call, whether it runs `git commit`
     }
     private static var states: [String: State] = [:]
     private static let lock = NSLock()
@@ -74,6 +75,13 @@ enum HuntClock {
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f
     }()
+    private static let isoWhole = ISO8601DateFormatter()  // agy: "2026-12-15T04:31:11Z"
+
+    /// The log a session's hunt is read from: the conversation log, except for Antigravity, whose conversation is a
+    /// SQLite file; its 1.5 transcript log has the times instead.
+    static func log(for s: AgentSession) -> String? {
+        s.agent == .antigravity ? s.conversationId.map(AntigravitySource.logPath) : s.transcriptPath
+    }
 
     static func progress(path: String) -> Hunt.Progress {
         lock.lock(); defer { lock.unlock() }
@@ -91,8 +99,13 @@ enum HuntClock {
             var lineStart = chunk.startIndex
             for i in chunk.indices where chunk[i] == UInt8(ascii: "\n") {
                 let line = chunk[lineStart..<i]
-                if let t = timestamp(line) { add(t, to: &st.p) }
-                scanWork(line, into: &st)
+                if line.starts(with: agyLine) {
+                    if let t = agyTimestamp(line) { add(t, to: &st.p) }
+                    scanAgy(line, into: &st)
+                } else {
+                    if let t = timestamp(line) { add(t, to: &st.p) }
+                    scanWork(line, into: &st)
+                }
                 lineStart = chunk.index(after: i)
             }
             st.offset += UInt64(chunk.count)
@@ -111,6 +124,43 @@ enum HuntClock {
     private static let messageID = Array("\"id\":\"msg_".utf8)
     private static let claudeUsage = Array("\"output_tokens\":".utf8)
     private static let codexUsage = Array("\"total_token_usage\"".utf8)
+    // Antigravity CLI 1.5 transcript.jsonl: every line starts with its step index.
+    private static let agyLine = Array("{\"step_index\":".utf8)
+    private static let agyTime = Array("\"created_at\":\"".utf8)
+    private static let agyResponse = Array("\"type\":\"PLANNER_RESPONSE\"".utf8)
+    private static let agyResult = Array("\"type\":\"GENERIC\"".utf8)
+    private static let agyToolCalls = Array("\"tool_calls\":".utf8)
+    private static let agyOutput = Array("\"output_tokens\":".utf8)
+    private static let agyExitOK = Array("Command exited with code 0.".utf8)
+
+    /// A model response with no tool calls ends a turn. Its tool calls' results follow as GENERIC steps in the
+    /// same order (there are no call ids), so a `git commit` call is matched to the result at its position.
+    private static func scanAgy(_ line: Data.SubSequence, into st: inout State) {
+        if find(agyResponse, in: line) != nil {
+            if let u = find(agyOutput, in: line), let out = integer(at: u, in: line) { st.p.mana += out }
+            st.agyCalls = []
+            guard find(agyToolCalls, in: line) != nil else { st.p.turns += 1; return }
+            // Decode only when a commit is possible; responses carry thinking and tool arguments.
+            guard find(gitCommit, in: line) != nil, let calls = json(line)?["tool_calls"] as? [[String: Any]] else { return }
+            st.agyCalls = calls.map { call in
+                guard call["name"] as? String == "run_command",
+                      let raw = (call["args"] as? [String: Any])?["CommandLine"] as? String else { return false }
+                // Argument values are JSON-encoded a second time: "\"git commit -m x\"".
+                let cmd = (try? JSONSerialization.jsonObject(with: Data(raw.utf8), options: .fragmentsAllowed)) as? String ?? raw
+                return isCommit(cmd)
+            }
+            if !st.agyCalls.contains(true) { st.agyCalls = [] }
+        } else if !st.agyCalls.isEmpty, find(agyResult, in: line) != nil {
+            if st.agyCalls.removeFirst(), find(agyExitOK, in: line) != nil { st.p.commits += 1 }
+        }
+    }
+
+    private static func agyTimestamp(_ line: Data.SubSequence) -> Date? {
+        guard let start = find(agyTime, in: line),
+              let end = line[start...].firstIndex(of: UInt8(ascii: "\"")),
+              let s = String(data: Data(line[start..<end]), encoding: .utf8) else { return nil }
+        return isoWhole.date(from: s) ?? iso.date(from: s)
+    }
 
     /// Turns, commits and tokens. Lines are only decoded when a cheap byte search says they matter.
     private static func scanWork(_ line: Data.SubSequence, into st: inout State) {

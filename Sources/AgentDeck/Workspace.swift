@@ -95,7 +95,8 @@ enum RecentSource {
         AntigravitySource.summaries().compactMap { s in
             guard let updated = s.updated, updated > since, !s.cwd.isEmpty, s.parent.isEmpty else { return nil }
             return RecentConversation(id: s.id, agent: .antigravity, cwd: s.cwd,
-                                      title: s.title.isEmpty ? String(localized: "Antigravity 대화") : oneLine(s.title, limit: 60),
+                                      title: oneLine(s.title.isEmpty ? AntigravitySource.firstUser(path: AntigravitySource.conversationPath(s.id))
+                                                         ?? String(localized: "Antigravity 대화") : s.title, limit: 60),
                                       updated: updated)
         }
     }

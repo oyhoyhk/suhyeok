@@ -465,7 +465,9 @@ final class SessionStore: ObservableObject {
         let p = hunt[s.id] ?? Hunt.Progress()
         let place = ground(for: s).map { $0.label } ?? String(localized: "대기소")
         let run = p.run().map { String(localized: " · 연속 \(String(format: "%.1f", $0 / 3600))시간") } ?? ""
-        return place + run + String(localized: " · 결정 \(p.earned) · 마나 \(p.mana)")
+        // Crystals are paid only for Claude and Codex logs (Wallet.transcripts): no count for Antigravity.
+        let earned = s.agent == .antigravity ? "" : String(localized: " · 결정 \(p.earned)")
+        return place + run + earned + String(localized: " · 마나 \(p.mana)")
     }
 
     /// Where every agent stands: its hunting ground's attack spots, or the camp. Shared by the map and the phone.
@@ -892,7 +894,7 @@ final class SessionStore: ObservableObject {
             AgentMail.deliverSpool(all)
             let mail = AgentMail.recent()
             var hunt: [String: Hunt.Progress] = [:]
-            for s in all where s.agent != .antigravity { if let p = s.transcriptPath { hunt[s.id] = HuntClock.progress(path: p) } }
+            for s in all { if let p = HuntClock.log(for: s) { hunt[s.id] = HuntClock.progress(path: p) } }
             let reloadRecent = await MainActor.run { Date().timeIntervalSince(self.lastRecentLoad) > 30 }
             let recent = reloadRecent
                 ? RecentSource.load(excluding: Set(all.compactMap { $0.conversationId ?? $0.id.replacingOccurrences(of: "codex-", with: "") }))

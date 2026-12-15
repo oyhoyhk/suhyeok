@@ -31,8 +31,33 @@ struct UsageInfo: Equatable {
         switch s.agent {
         case .claude: return claude(s)
         case .codex: return s.transcriptPath.flatMap(codex)
-        case .antigravity: return nil  // agy keeps no usage numbers on disk
+        case .antigravity: return antigravity(s)
         }
+    }
+
+    // MARK: Antigravity
+
+    /// Model from the step database, context from agy 1.5's transcript log, limits from `agy usage`. The context
+    /// window size is not on disk, so the context shows as a token count without a percentage.
+    private static func antigravity(_ s: AgentSession) -> UsageInfo? {
+        var info = UsageInfo()
+        if let name = s.transcriptPath.flatMap(AntigravitySource.model) {
+            (info.model, info.effort) = AntigravitySource.splitModel(name)
+        }
+        if let id = s.conversationId {
+            info.contextUsed = antigravityContext(logPath: AntigravitySource.logPath(id))
+        }
+        info.limits = AntigravityLimits.current(gemini: info.model.map { $0.hasPrefix("Gemini") } ?? true)
+        return info.model == nil && info.contextUsed == nil && info.limits.isEmpty ? nil : info
+    }
+
+    /// Tokens the newest model call read: input plus cache reads (input_tokens leaves the cached part out).
+    static func antigravityContext(logPath: String) -> Int? {
+        for line in JSONLTail.lines(path: logPath).reversed() where line["type"] as? String == "PLANNER_RESPONSE" {
+            guard let input = line["input_tokens"] as? Int else { continue }
+            return input + (line["cache_read_tokens"] as? Int ?? 0)
+        }
+        return nil
     }
 
     // MARK: Claude
